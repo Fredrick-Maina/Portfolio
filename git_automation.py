@@ -12,9 +12,35 @@ chmod +x git_automation.py
 
 # import necessary modules
 
+import json
+import os
 import subprocess
 import sys
+import urllib.request
 from datetime import datetime
+
+
+def update_projects_fallback():
+    """Fetch GitHub repos and update projects/projects.json only if response is a valid repo list."""
+    os.makedirs("projects", exist_ok=True)
+    url = "https://api.github.com/users/Fredrick-Maina/repos?sort=updated"
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github.v3+json", "User-Agent": "portfolio-updater"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status != 200:
+                print(f"Warning: GitHub API returned HTTP {resp.status}; keeping existing projects/projects.json.")
+                return
+            payload = resp.read().decode("utf-8")
+            parsed = json.loads(payload)
+            if isinstance(parsed, list) and len(parsed) > 0:
+                with open("projects/projects.json", "w", encoding="utf-8") as f:
+                    json.dump(parsed, f, indent=2)
+                    f.write("\n")
+                print(f"Updated projects/projects.json with {len(parsed)} repositories.")
+            else:
+                print("Warning: GitHub API did not return a repo list; keeping existing projects/projects.json.")
+    except Exception as exc:
+        print(f"Warning: Could not refresh projects/projects.json ({exc}); keeping existing fallback.")
 
 def run_git(*args):
     result = subprocess.run(
@@ -34,8 +60,8 @@ def main():
     run_git("rev-parse" , "--is-inside-work-tree")
 
     print("Updating static JSON fallbacks for projects and documents...")
-    # Update projects.json
-    subprocess.run("mkdir -p projects && curl -s 'https://api.github.com/users/Fredrick-Maina/repos?sort=updated' > projects/projects.json", shell=True)
+    # Update projects.json safely (never overwrite with rate-limit errors)
+    update_projects_fallback()
     # Update documents.json (certs), reports/reports.json and vulnerabilities.json
     subprocess.run('''node -e '
 const fs = require("fs");

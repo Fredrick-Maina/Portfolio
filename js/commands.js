@@ -332,28 +332,30 @@ const CACHE_DURATION = 60 * 60 * 1000; // 1 hour
 async function fetchGitHubRepos() {
     if (cachedRepos) return cachedRepos;
 
-    const localCache = localStorage.getItem('github_repos');
-    if (localCache) {
-        try {
+    try {
+        const localCache = localStorage.getItem('github_repos');
+        if (localCache) {
             const { data, timestamp } = JSON.parse(localCache);
-            if (Date.now() - timestamp < CACHE_DURATION) {
+            if (Array.isArray(data) && Date.now() - timestamp < CACHE_DURATION) {
                 cachedRepos = data;
                 return cachedRepos;
             }
-        } catch (e) {}
-    }
+        }
+    } catch (e) {}
 
     try {
         const response = await fetch(`https://api.github.com/users/${GITHUB_USERNAME}/repos?sort=updated`, {
             headers: { "Accept": "application/vnd.github.v3+json" }
         });
-        const data = await response.json();
-        if (Array.isArray(data)) {
-            cachedRepos = data.filter(repo => !repo.fork);
-            localStorage.setItem('github_repos', JSON.stringify({ data: cachedRepos, timestamp: Date.now() }));
-            return cachedRepos;
-        } else if (data.message && data.message.includes("API rate limit")) {
-            console.error("GitHub API Rate Limit Exceeded");
+        if (response.ok) {
+            const data = await response.json();
+            if (Array.isArray(data)) {
+                cachedRepos = data.filter(repo => !repo.fork);
+                try { localStorage.setItem('github_repos', JSON.stringify({ data: cachedRepos, timestamp: Date.now() })); } catch (e) {}
+                return cachedRepos;
+            }
+        } else {
+            console.warn(`GitHub API returned HTTP ${response.status}; using local fallback.`);
         }
     } catch (e) {
         console.error("Error fetching GitHub repos:", e);
@@ -362,10 +364,12 @@ async function fetchGitHubRepos() {
     // Fallback to local static JSON if API fails
     try {
         const fallbackResponse = await fetch('projects/projects.json');
-        const fallbackData = await fallbackResponse.json();
-        if (Array.isArray(fallbackData)) {
-            cachedRepos = fallbackData.filter(repo => !repo.fork);
-            return cachedRepos;
+        if (fallbackResponse.ok) {
+            const fallbackData = await fallbackResponse.json();
+            if (Array.isArray(fallbackData)) {
+                cachedRepos = fallbackData.filter(repo => !repo.fork);
+                return cachedRepos;
+            }
         }
     } catch (e) {
         console.error("Failed to load projects/projects.json fallback", e);
