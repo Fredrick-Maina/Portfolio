@@ -182,7 +182,7 @@ async function loadPortfolioData() {
     renderSkills(skills);
     renderTechStack(techstack);
     renderProjects(repos);
-    initResearchArchive({ vulns, writeups, reports, certs });
+    initResearchArchive({ projects: repos, vulns, writeups, reports, certs });
 }
 
 function renderAboutStats({ vulns, writeups, reports, certs }) {
@@ -293,6 +293,7 @@ function initResearchArchive(data) {
         const el = document.getElementById(id);
         if (el) el.textContent = `(${n})`;
     };
+    setCount("count-projects", data.projects.length);
     setCount("count-vulns", data.vulns.length);
     setCount("count-writeups", data.writeups.length);
     setCount("count-reports", data.reports.length);
@@ -303,6 +304,31 @@ function initResearchArchive(data) {
     if (!container) return;
 
     const renderTab = (tabName) => {
+        if (tabName === "projects") {
+            if (!data.projects.length) {
+                container.innerHTML = `<div class="loading-placeholder">No projects found.</div>`;
+                return;
+            }
+            container.innerHTML = data.projects.map(repo => {
+                const lang = repo.language || "Code";
+                const stars = Number(repo.stargazers_count || 0);
+                const desc = repo.description || "Security & engineering project repository.";
+                return `
+                    <article class="card archive-card">
+                        <div>
+                            <div class="archive-meta">${escapeHtml(lang)} &middot; &#9733; ${stars}</div>
+                            <h3 class="archive-title">${escapeHtml(repo.name)}</h3>
+                            <p class="archive-sub">${escapeHtml(desc)}</p>
+                        </div>
+                        <div class="archive-actions">
+                            <a href="${escapeHtml(safeUrl(repo.html_url))}" target="_blank" rel="noopener noreferrer" class="archive-btn">View Repository &#8599;</a>
+                        </div>
+                    </article>
+                `;
+            }).join("");
+            return;
+        }
+
         if (tabName === "vulns") {
             if (!data.vulns.length) {
                 container.innerHTML = `<div class="loading-placeholder">No vulnerability reports found.</div>`;
@@ -376,7 +402,7 @@ function initResearchArchive(data) {
         if (btn) openVulnModal(btn.dataset.openVuln);
     });
 
-    renderTab("vulns");
+    renderTab("projects");
 }
 
 function renderDocCards(container, docs, label, viewLabel) {
