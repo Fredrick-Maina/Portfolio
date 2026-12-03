@@ -55,7 +55,7 @@ function fillCommand(text) {
     currentInput.focus();
 }
 
-// Global click handler: clickable commands, otherwise focus the prompt
+// Global click handler: clickable terminal commands, otherwise focus prompt only when clicking inside terminal
 document.addEventListener("click", (e) => {
     const target = e.target.closest("[data-cmd], [data-fill]");
     if (target) {
@@ -64,9 +64,10 @@ document.addEventListener("click", (e) => {
         else fillCommand(target.dataset.fill);
         return;
     }
+    if (!e.target.closest(".terminal-window")) return;
     // Don't steal focus while the user is selecting text or following a link
-    if (e.target.closest("a") || String(window.getSelection())) return;
-    if (currentInput) currentInput.focus();
+    if (e.target.closest("a, button") || String(window.getSelection())) return;
+    if (currentInput) currentInput.focus({ preventScroll: true });
 });
 
 function print(html, type = "output-line") {
@@ -78,7 +79,12 @@ function print(html, type = "output-line") {
     div.className = `line ${type}`;
     div.innerHTML = html;
     targetScreen.appendChild(div);
-    targetWrapper.scrollTop = targetWrapper.scrollHeight;
+
+    if (div.querySelector(".markdown-body")) {
+        targetWrapper.scrollTop = Math.max(0, div.offsetTop - targetWrapper.offsetTop);
+    } else {
+        targetWrapper.scrollTop = targetWrapper.scrollHeight;
+    }
 }
 
 function clear() {
@@ -129,16 +135,23 @@ function createInput(askingName = false) {
     targetScreen.appendChild(line);
 
     currentInput = input;
-    
-    // Immediate and delayed focus (skipped on touch after a tapped command)
-    if (!suppressNextFocus) {
-        input.focus();
-        setTimeout(() => input.focus(), 100);
+
+    const lastOutput = targetScreen.lastElementChild;
+    const showingMarkdown = Boolean(lastOutput && lastOutput.querySelector && lastOutput.querySelector(".markdown-body"));
+
+    // Immediate and delayed focus (skipped on touch or when user has scrolled away from hero)
+    if (!suppressNextFocus && window.scrollY < 160) {
+        input.focus({ preventScroll: true });
+        setTimeout(() => {
+            if (window.scrollY < 160) input.focus({ preventScroll: true });
+        }, 100);
     }
     suppressNextFocus = false;
 
     input.addEventListener("keydown", handleKeydown);
-    targetWrapper.scrollTop = targetWrapper.scrollHeight;
+    if (!showingMarkdown) {
+        targetWrapper.scrollTop = targetWrapper.scrollHeight;
+    }
 }
 
 function handleKeydown(e) {

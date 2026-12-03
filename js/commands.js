@@ -105,7 +105,8 @@ const COMMANDS = {
         
         let list = '<div class="stack">';
         repos.slice(0, 6).forEach((repo, i) => {
-            list += `<div><strong>${i + 1}. ${repo.name}</strong> - ${repo.description || 'No description'} <a href="${repo.html_url}" target="_blank" class="writeup-link">[View Repo]</a></div>`;
+            const href = escapeHtml(safeUrl(repo.html_url));
+            list += `<div><strong>${i + 1}. ${escapeHtml(repo.name)}</strong> - ${escapeHtml(repo.description || 'No description')} <a href="${href}" target="_blank" rel="noopener noreferrer" class="writeup-link">[View Repo]</a></div>`;
         });
         list += '</div><br>Use "cd projects" and "cat &lt;repo_name&gt;" for more details.';
         return list;
@@ -117,7 +118,8 @@ const COMMANDS = {
             const data = await response.json();
             let list = '<div class="stack">';
             data.forEach((w, i) => {
-                list += `<div><strong>${i + 1}. ${escapeHtml(w.id)}</strong> - ${escapeHtml(w.title)} <a href="${escapeHtml(w.path)}" target="_blank" class="writeup-link">[View Writeup]</a></div>`;
+                const href = escapeHtml(safeUrl(w.path));
+                list += `<div><strong>${i + 1}. ${escapeHtml(w.id)}</strong> - ${escapeHtml(w.title)} <a href="${href}" target="_blank" rel="noopener noreferrer" class="writeup-link">[View Writeup]</a></div>`;
             });
             list += '</div><br>Use "cd writeups" and "cat &lt;filename&gt;" to read.';
             return list;
@@ -129,17 +131,21 @@ const COMMANDS = {
     vulnerabilities: async () => {
         try {
             const response = await fetch('VULNERABILITIES/vulnerabilities.json');
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
-            let list = '<div class="stack">';
+            let list = '<div class="stack"><div class="accent">[ VULNERABILITY REPORTS ]</div>';
             data.forEach((v, i) => {
-                list += `<div><strong>${i + 1}. ${escapeHtml(v)}</strong></div>`;
+                const displayName = v.replace(/\.md$/i, "").replace(/-/g, " ");
+                list += `<div><strong>${i + 1}. ${escapeHtml(displayName)}</strong> <button type="button" class="cmd-link" data-cmd="cat vulnerabilities/${escapeHtml(v)}">[Read Report]</button></div>`;
             });
-            list += '</div><br>Use "cd vulnerabilities" and "cat &lt;filename&gt;" to read.';
+            list += '</div><br>Click a report above or use "cd vulnerabilities" and "cat &lt;filename&gt;" to read.';
             return list;
         } catch (e) {
             return '<span class="error">Failed to load vulnerabilities.</span>';
         }
     },
+
+    vulns: () => COMMANDS.vulnerabilities(),
 
     contact: () => `
 <div class="stack">
@@ -220,13 +226,14 @@ const COMMANDS = {
             const repos = await fetchGitHubRepos();
             const repo = repos.find(r => r.name.toLowerCase() === file || r.name.toLowerCase() + ".txt" === file);
             if (repo) {
+                const href = escapeHtml(safeUrl(repo.html_url));
                 return `
-<div class="accent">[ PROJECT: ${repo.name} ]</div>
+<div class="accent">[ PROJECT: ${escapeHtml(repo.name)} ]</div>
 <br>
-<strong>Description:</strong> ${repo.description || "No description available."}
-<strong>Stars:</strong> ${repo.stargazers_count} | <strong>Language:</strong> ${repo.language || "N/A"}
+<strong>Description:</strong> ${escapeHtml(repo.description || "No description available.")}
+<strong>Stars:</strong> ${Number(repo.stargazers_count || 0)} | <strong>Language:</strong> ${escapeHtml(repo.language || "N/A")}
 <br>
-<a href="${repo.html_url}" target="_blank" class="writeup-link">View Repository on GitHub</a>`;
+<a href="${href}" target="_blank" rel="noopener noreferrer" class="writeup-link">View Repository on GitHub</a>`;
             }
         }
 
@@ -238,7 +245,7 @@ const COMMANDS = {
                 return name === file || name === file + ".pdf" || name === file + ".png";
             });
             if (doc) {
-                window.open(doc.view_url, '_blank');
+                window.open(safeUrl(doc.view_url), '_blank', 'noopener,noreferrer');
                 return `<span class="accent">[ OPENING DOCUMENT ]</span> Opening ${escapeHtml(doc.name)} in a new tab...`;
             }
         }
@@ -254,29 +261,31 @@ const COMMANDS = {
                 });
                 
                 if (found) {
-                    window.open(found.path, '_blank');
+                    window.open(safeUrl(found.path), '_blank', 'noopener,noreferrer');
                     return `<span class="accent">[ OPENING WRITEUP ]</span> Opening <strong>${escapeHtml(found.title)}</strong> report in a new tab...`;
                 }
             } catch (e) {}
         }
 
-        // Handle files in /vulnerabilities/
-        if (currentDir === "/vulnerabilities/") {
+        // Handle files in /vulnerabilities/ (or explicit vulnerabilities/<file> path)
+        const vulnPathMatch = file.match(/^\/?vulnerabilities\/(.+)$/);
+        if (currentDir === "/vulnerabilities/" || vulnPathMatch) {
+            const targetFile = vulnPathMatch ? vulnPathMatch[1] : file;
             try {
                 const response = await fetch('VULNERABILITIES/vulnerabilities.json');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = await response.json();
-                const found = data.find(v => v.toLowerCase() === file || v.toLowerCase() === file + ".md");
+                const found = data.find(v => v.toLowerCase() === targetFile || v.toLowerCase() === targetFile + ".md");
                 
                 if (found) {
                     const contentResponse = await fetch(`VULNERABILITIES/${found}`);
+                    if (!contentResponse.ok) throw new Error(`HTTP ${contentResponse.status}`);
                     const text = await contentResponse.text();
-                    // Render markdown to HTML using marked.js if available
-                    if (typeof marked !== 'undefined') {
-                        return `<div class="markdown-body">${marked.parse(text)}</div>`;
-                    }
-                    return `<pre class="output-line">${escapeHtml(text)}</pre>`;
+                    return `<div class="markdown-body">${renderMarkdown(text)}</div>`;
                 }
-            } catch (e) {}
+            } catch (e) {
+                return `<span class="error">Failed to load vulnerability report: ${escapeHtml(e.message)}</span>`;
+            }
         }
 
         return `<span class="error">cat: ${escapeHtml(args)}: No such file or directory</span>`;
@@ -397,12 +406,29 @@ async function fetchManifest(url, cacheKey) {
 
 const fetchCerts = () => fetchManifest('Documents/documents.json', 'certs_cache');
 const fetchReports = () => fetchManifest('Documents/reports/reports.json', 'reports_cache');
+const fetchWriteups = () => fetchManifest('writeups/writeups.json', 'writeups_cache');
+const fetchVulnerabilities = () => fetchManifest('VULNERABILITIES/vulnerabilities.json', 'vulns_cache');
+const fetchSkills = () => fetchManifest('data/skills.json', 'skills_cache');
+const fetchCyberFacts = () => fetchManifest('data/cyber_facts.json', 'facts_cache');
+
+async function fetchTechStack() {
+    try {
+        const response = await fetch('data/techstack.json');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+    } catch (e) {
+        console.error('Error fetching techstack.json:', e);
+        return null;
+    }
+}
 
 function renderDocList(docs, heading, viewLabel, dirName) {
     let list = `<div class="stack"><div class="accent">${heading}</div>`;
     docs.forEach((doc, i) => {
         const displayName = doc.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-        list += `<div><strong>${i + 1}. ${escapeHtml(displayName)}</strong> <a href="${escapeHtml(doc.view_url)}" target="_blank" class="writeup-link">[${viewLabel}]</a> <a href="${escapeHtml(doc.download_url)}" download class="writeup-link">[Download]</a></div>`;
+        const viewHref = escapeHtml(safeUrl(doc.view_url));
+        const downloadHref = escapeHtml(safeUrl(doc.download_url));
+        list += `<div><strong>${i + 1}. ${escapeHtml(displayName)}</strong> <a href="${viewHref}" target="_blank" rel="noopener noreferrer" class="writeup-link">[${viewLabel}]</a> <a href="${downloadHref}" download class="writeup-link">[Download]</a></div>`;
     });
     list += `</div><br>Use "cd ${dirName}" to view files in the terminal.`;
     return list;
@@ -443,4 +469,184 @@ async function getFilesForDir(dir) {
         }
     }
     return [];
+}
+
+function safeUrl(url) {
+    if (!url || typeof url !== "string") return "#";
+    const trimmed = url.trim();
+    if (/^(https?:\/\/|mailto:|tel:)/i.test(trimmed)) return trimmed;
+    if (!trimmed.startsWith("//") && !/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return trimmed;
+    return "#";
+}
+
+function sanitizeHtml(dirtyHtml) {
+    if (typeof DOMParser === "undefined") return dirtyHtml;
+    const doc = new DOMParser().parseFromString(dirtyHtml, "text/html");
+    const blockedTags = "script, iframe, object, embed, style, link, meta, base, form, svg, math";
+    doc.body.querySelectorAll(blockedTags).forEach(el => el.remove());
+
+    doc.body.querySelectorAll("*").forEach(el => {
+        for (const attr of Array.from(el.attributes)) {
+            const name = attr.name.toLowerCase();
+            if (name.startsWith("on") || name === "srcdoc") {
+                el.removeAttribute(attr.name);
+            } else if ((name === "href" || name === "src" || name === "action") && safeUrl(attr.value) === "#") {
+                el.removeAttribute(attr.name);
+            }
+        }
+        if (el.tagName === "A" && el.getAttribute("target") === "_blank") {
+            el.setAttribute("rel", "noopener noreferrer");
+        }
+    });
+    return doc.body.innerHTML;
+}
+
+function renderMarkdown(text) {
+    if (typeof marked !== "undefined" && typeof marked.parse === "function") {
+        try {
+            return sanitizeHtml(marked.parse(text));
+        } catch (e) {
+            console.warn("marked.parse failed, using fallback renderer:", e);
+        }
+    }
+    return renderMarkdownFallback(text);
+}
+
+function formatInlineMarkdown(raw) {
+    const codeSpans = [];
+    const withPlaceholders = raw.replace(/`([^`]+)`/g, (_, code) => {
+        const idx = codeSpans.length;
+        codeSpans.push(`<code>${escapeHtml(code)}</code>`);
+        return `\u0000CODE${idx}\u0000`;
+    });
+
+    let html = escapeHtml(withPlaceholders);
+    html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    html = html.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)]);
+    return html;
+}
+
+function parseTableCells(line) {
+    return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim());
+}
+
+function isTableSeparator(line) {
+    return /^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line.trim());
+}
+
+function renderMarkdownFallback(markdown) {
+    const lines = String(markdown).replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let i = 0;
+
+    while (i < lines.length) {
+        const line = lines[i];
+        const trimmed = line.trim();
+
+        // Blank line
+        if (!trimmed) {
+            i++;
+            continue;
+        }
+
+        // Fenced code block
+        if (trimmed.startsWith("```")) {
+            const codeLines = [];
+            i++;
+            while (i < lines.length && !lines[i].trim().startsWith("```")) {
+                codeLines.push(lines[i]);
+                i++;
+            }
+            if (i < lines.length) i++;
+            out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+            continue;
+        }
+
+        // Horizontal rule
+        if (/^([-*_])\1{2,}$/.test(trimmed)) {
+            out.push("<hr>");
+            i++;
+            continue;
+        }
+
+        // Headings
+        const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
+        if (headingMatch) {
+            const level = headingMatch[1].length;
+            out.push(`<h${level}>${formatInlineMarkdown(headingMatch[2])}</h${level}>`);
+            i++;
+            continue;
+        }
+
+        // Table
+        if (trimmed.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+            const headers = parseTableCells(line);
+            i += 2;
+            const rows = [];
+            while (i < lines.length && lines[i].trim().includes("|") && lines[i].trim() !== "") {
+                rows.push(parseTableCells(lines[i]));
+                i++;
+            }
+            const thead = `<thead><tr>${headers.map(h => `<th>${formatInlineMarkdown(h)}</th>`).join("")}</tr></thead>`;
+            const tbody = rows.length
+                ? `<tbody>${rows.map(r => `<tr>${r.map(c => `<td>${formatInlineMarkdown(c)}</td>`).join("")}</tr>`).join("")}</tbody>`
+                : "";
+            out.push(`<table>${thead}${tbody}</table>`);
+            continue;
+        }
+
+        // Blockquote
+        if (trimmed.startsWith(">")) {
+            const quoteLines = [];
+            while (i < lines.length && lines[i].trim().startsWith(">")) {
+                quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
+                i++;
+            }
+            out.push(`<blockquote><p>${formatInlineMarkdown(quoteLines.join(" "))}</p></blockquote>`);
+            continue;
+        }
+
+        // Unordered list
+        if (/^[-*]\s+/.test(trimmed)) {
+            const items = [];
+            while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+                items.push(`<li>${formatInlineMarkdown(lines[i].trim().replace(/^[-*]\s+/, ""))}</li>`);
+                i++;
+            }
+            out.push(`<ul>${items.join("")}</ul>`);
+            continue;
+        }
+
+        // Ordered list
+        if (/^\d+\.\s+/.test(trimmed)) {
+            const items = [];
+            while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+                items.push(`<li>${formatInlineMarkdown(lines[i].trim().replace(/^\d+\.\s+/, ""))}</li>`);
+                i++;
+            }
+            out.push(`<ol>${items.join("")}</ol>`);
+            continue;
+        }
+
+        // Paragraph
+        const paraLines = [];
+        while (
+            i < lines.length &&
+            lines[i].trim() !== "" &&
+            !lines[i].trim().startsWith("```") &&
+            !/^#{1,6}\s+/.test(lines[i]) &&
+            !/^([-*_])\1{2,}$/.test(lines[i].trim()) &&
+            !lines[i].trim().startsWith(">") &&
+            !/^[-*]\s+/.test(lines[i].trim()) &&
+            !/^\d+\.\s+/.test(lines[i].trim())
+        ) {
+            paraLines.push(lines[i].trim());
+            i++;
+        }
+        out.push(`<p>${formatInlineMarkdown(paraLines.join(" "))}</p>`);
+    }
+
+    return out.join("\n");
 }
